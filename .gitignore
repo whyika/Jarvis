@@ -1,0 +1,20 @@
+# Генерируется XcodeGen в облаке
+*.xcodeproj/
+*.xcworkspace/
+# Сгенерированные Info.plist (XcodeGen пишет их из project.yml)
+iOSApp/Info.plist
+WatchApp/Info.plist
+# Сборка
+build/
+DerivedData/
+*.ipa
+# Windows-скрипты: скачанные сборки, инструменты, логи
+builds/
+tools/
+logs/
+# Прочее
+.DS_Store
+Thumbs.db
+*.swp
+__pycache__/
+dist/

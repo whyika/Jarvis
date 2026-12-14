@@ -1,0 +1,5 @@
+# Bash/YAML/Swift должны оставаться с LF, иначе скрипты сломаются на macOS-раннере
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.ipa binary

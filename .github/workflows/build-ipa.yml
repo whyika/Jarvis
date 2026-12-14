@@ -1,0 +1,185 @@
+# Облачная сборка unsigned IPA (iPhone + встроенное приложение Apple Watch).
+#
+# Бесплатно: стандартные GitHub-hosted раннеры бесплатны для ПУБЛИЧНЫХ репозиториев.
+# Для приватного репозитория macOS-минуты списываются из включённой квоты плана.
+#
+# Результаты:
+#   * артефакт  "ipa"         — IPA, .sha256, build-info.json, отчёт совместимости;
+#   * артефакт  "build-logs"  — полные логи xcodebuild, errors.txt, .xcresult (всегда, даже при ошибке);
+#   * pre-release "latest-build" — та же IPA по постоянной ссылке (только ветка main).
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "scripts/windows/**"
+      - ".vscode/**"
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      bundle_id_prefix:
+        description: "Bundle ID iPhone-приложения (пусто = io.github.<владелец>.jarvis или переменная BUNDLE_ID_PREFIX)"
+        required: false
+        default: ""
+      xcode_version:
+        description: "Версия Xcode на раннере (пусто = по умолчанию в образе)"
+        required: false
+        default: ""
+      run_tests:
+        description: "Запустить юнит-тесты на симуляторе"
+        type: boolean
+        default: true
+
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # для публикации pre-release latest-build
+
+env:
+  XCODEGEN_VERSION: "2.49.1"
+  IPA_NAME: Jarvis-unsigned.ipa
+
+jobs:
+  build:
+    name: Build IPA (macOS 26)
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Select Xcode
+        env:
+          REQUESTED: ${{ inputs.xcode_version }}
+        run: |
+          if [[ -n "$REQUESTED" ]]; then
+            sudo xcode-select -s "/Applications/Xcode_${REQUESTED}.app/Contents/Developer"
+          fi
+          mkdir -p build/logs
+          {
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-version | sed 's/^/iphoneos SDK /'
+            xcrun --sdk watchos --show-sdk-version | sed 's/^/watchos SDK /'
+            sw_vers
+          } | tee build/logs/environment.txt
+
+      - name: Resolve bundle ID
+        id: bundle
+        env:
+          INPUT_PREFIX: ${{ inputs.bundle_id_prefix }}
+          VAR_PREFIX: ${{ vars.BUNDLE_ID_PREFIX }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          prefix="${INPUT_PREFIX:-$VAR_PREFIX}"
+          if [[ -z "$prefix" ]]; then
+            owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-')"
+            prefix="io.github.${owner}.jarvis"
+          fi
+          if ! [[ "$prefix" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
+            echo "::error::Некорректный bundle ID '$prefix' (латиница, цифры, '-', '.')"
+            exit 1
+          fi
+          echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+          echo "iPhone: $prefix  |  Watch: $prefix.watchkitapp"
+
+      - name: Install XcodeGen ${{ env.XCODEGEN_VERSION }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          if curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "$url"; then
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+            echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          else
+            echo "::warning::Не удалось скачать XcodeGen ${XCODEGEN_VERSION}, ставлю через Homebrew"
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen --version
+          xcodegen generate --spec project.yml 2>&1 | tee build/logs/xcodegen.log
+
+      - name: Unit tests (iOS Simulator)
+        if: github.event_name != 'workflow_dispatch' || inputs.run_tests
+        run: bash scripts/ci/run-tests.sh
+
+      - name: Build unsigned IPA
+        env:
+          BUNDLE_ID_PREFIX: ${{ steps.bundle.outputs.prefix }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash scripts/ci/build-unsigned-ipa.sh
+
+      - name: Free Apple ID / Sideloadly / WatchBridge compatibility check
+        run: |
+          python3 scripts/ci/check_ipa.py "build/out/$IPA_NAME" \
+            --project-root . \
+            --report build/out/compat-report.md \
+            --json build/out/compat-report.json
+          cat build/out/compat-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: ipa
+          path: |
+            build/out/*.ipa
+            build/out/*.sha256
+            build/out/build-info.json
+            build/out/compat-report.*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Failure summary
+        if: failure()
+        run: |
+          {
+            echo "## ❌ Сборка не удалась"
+            echo
+            for f in build/logs/errors.txt build/logs/test-errors.txt; do
+              if [[ -s "$f" ]]; then
+                echo "### $(basename "$f")"
+                echo '```'
+                head -n 60 "$f"
+                echo '```'
+              fi
+            done
+            echo
+            echo "Полные логи — в артефакте **build-logs**. На Windows: \`.\\scripts\\windows\\Get-LatestBuild.ps1 -Logs\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-logs
+          path: |
+            build/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish rolling pre-release "latest-build"
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: latest-build
+        run: |
+          set -euo pipefail
+          notes="Автоматическая сборка #${GITHUB_RUN_NUMBER} из ${GITHUB_SHA::7}. Неподписанный IPA: установите через WatchBridge (iPhone + Watch) или Sideloadly (iPhone)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Переносим тег на текущий коммит, чтобы релиз указывал на актуальный код.
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release edit "$TAG" --prerelease --title "Latest build #${GITHUB_RUN_NUMBER}" --notes "$notes"
+          else
+            gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "Latest build #${GITHUB_RUN_NUMBER}" --notes "$notes"
+          fi
+          gh release upload "$TAG" --clobber \
+            "build/out/$IPA_NAME" \
+            "build/out/$IPA_NAME.sha256" \
+            build/out/build-info.json \
+            build/out/compat-report.md

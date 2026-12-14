@@ -1,0 +1,8 @@
+{
+  "files.eol": "\n",
+  "[powershell]": { "files.encoding": "utf8bom", "files.eol": "\r\n" },
+  "yaml.schemas": {
+    "https://json.schemastore.org/github-workflow.json": ".github/workflows/*.yml"
+  },
+  "files.exclude": { "build": true, "builds": true, "tools": true }
+}

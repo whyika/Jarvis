@@ -1,0 +1,43 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "1. Push + облачная сборка + скачать IPA",
+      "type": "shell",
+      "command": "git push; powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Get-LatestBuild.ps1 -Wait -Open",
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "2. Запустить сборку вручную и скачать",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Get-LatestBuild.ps1 -Trigger -Open",
+      "problemMatcher": []
+    },
+    {
+      "label": "3. Скачать последнюю успешную сборку",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Get-LatestBuild.ps1 -Open",
+      "problemMatcher": []
+    },
+    {
+      "label": "4. Логи последней сборки",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Get-LatestBuild.ps1 -Logs",
+      "problemMatcher": []
+    },
+    {
+      "label": "5. Проверить окружение Windows",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/windows/Setup-DevEnvironment.ps1",
+      "problemMatcher": []
+    },
+    {
+      "label": "6. Открыть WatchBridge",
+      "type": "shell",
+      "command": "Start-Process tools/WatchBridge/WatchBridge.exe",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoProfile", "-Command"] } },
+      "problemMatcher": []
+    }
+  ]
+}
