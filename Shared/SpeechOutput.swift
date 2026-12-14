@@ -34,7 +34,7 @@ final class SpeechOutput: NSObject, ObservableObject {
     }
 
     /// Убираем markdown и код, ограничиваем длину — длинные ответы читать вслух бессмысленно.
-    static func speakable(_ text: String, limit: Int = 600) -> String {
+    nonisolated static func speakable(_ text: String, limit: Int = 600) -> String {
         var s = text
         // Блоки кода целиком
         while let start = s.range(of: "```"), let end = s.range(of: "```", range: start.upperBound..<s.endIndex) {
@@ -57,7 +57,7 @@ final class SpeechOutput: NSObject, ObservableObject {
         return s
     }
 
-    static func language(for text: String) -> String {
+    nonisolated static func language(for text: String) -> String {
         let cyrillic = text.unicodeScalars.filter { (0x0400...0x04FF).contains($0.value) }.count
         let latin = text.unicodeScalars.filter { $0.isASCII && $0.properties.isAlphabetic }.count
         if cyrillic >= latin { return text.contains("ї") || text.contains("є") || text.contains("і") ? "uk-UA" : "ru-RU" }

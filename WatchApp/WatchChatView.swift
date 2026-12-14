@@ -35,11 +35,12 @@ struct WatchChatView: View {
                         Text(error).font(.caption2).foregroundStyle(.red)
                     }
 
-                    TextFieldLink(prompt: Text(session.mode.mode == .code ? "Что сделать?" : "Спроси Джарвиса")) {
+                    TextFieldLink(
+                        prompt: Text(session.mode.mode == .code ? "Что сделать?" : "Спроси Джарвиса"),
+                        onSubmit: { text in session.send(text) }
+                    ) {
                         Label("Сказать", systemImage: "mic.fill")
                             .frame(maxWidth: .infinity)
-                    } onSubmit: { text in
-                        session.send(text)
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(session.isWorking)
